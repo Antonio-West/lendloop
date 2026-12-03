@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+next-env.d.ts
+
+# Local environment secrets
+.env
+.env.local
+.env*.local
+
+# Convex local state
+.convex/
+
+# n8n local data volume
+n8n_data/
+
+# Test coverage & logs
+coverage/
+*.log
+tsconfig.tsbuildinfo

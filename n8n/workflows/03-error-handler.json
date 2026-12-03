@@ -1,0 +1,89 @@
+{
+  "name": "LendLoop - Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "ll-wf3-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nif (!secret) {\n  throw new Error('Missing LENDLOOP_WEBHOOK_SECRET environment variable');\n}\n\nconst err = $input.first().json;\nconst workflowName = err.workflow?.name || 'Unknown workflow';\nconst executionId = String(err.execution?.id || Date.now());\nconst nodeName = err.execution?.lastNodeExecuted || undefined;\nconst errorMessage = err.execution?.error?.message || 'Unhandled workflow failure';\n\nconst bodyObj = {\n  workflowName,\n  executionId,\n  nodeName,\n  errorMessage,\n  idempotencyKey: `err:${workflowName}:${executionId}`\n};\n\nconst rawBody = JSON.stringify(bodyObj);\nconst timestamp = Math.floor(Date.now() / 1000);\nconst hex = crypto\n  .createHmac('sha256', secret)\n  .update(`${timestamp}.${rawBody}`)\n  .digest('hex');\n\nconsole.error('[LendLoop n8n Workflow Failure]', rawBody);\n\nreturn [{\n  json: {\n    timestamp: String(timestamp),\n    signature: `sha256=${hex}`,\n    rawBody\n  }\n}];"
+      },
+      "id": "ll-wf3-sign",
+      "name": "Build Signed Error Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/api/n8n/workflow-error",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.rawBody }}",
+        "options": {
+          "retry": {
+            "retryOnFail": true,
+            "maxTries": 3,
+            "waitBetweenTries": 2000
+          }
+        }
+      },
+      "id": "ll-wf3-report",
+      "name": "Report Failure to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 300]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build Signed Error Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Signed Error Report": {
+      "main": [
+        [
+          {
+            "node": "Report Failure to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

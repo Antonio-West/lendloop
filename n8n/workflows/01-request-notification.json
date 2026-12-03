@@ -1,0 +1,141 @@
+{
+  "name": "LendLoop - Request Notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request-event",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ll-wf1-webhook",
+      "name": "Request Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "lendloop-request-event"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\nif (!secret) {\n  throw new Error('Missing LENDLOOP_WEBHOOK_SECRET environment variable');\n}\n\nconst item = $input.first().json;\nconst headers = {};\nfor (const [k, v] of Object.entries(item.headers || {})) {\n  headers[k.toLowerCase()] = v;\n}\n\nconst sigHeader = String(headers['x-lendloop-signature'] || '');\nconst tsHeader = String(headers['x-lendloop-timestamp'] || '');\nconst body = item.body || item;\nconst rawPayload = typeof body === 'string' ? body : JSON.stringify(body);\n\nif (!/^\\d+$/.test(tsHeader)) {\n  return [{ json: { authorized: false, reason: 'Invalid timestamp header' } }];\n}\n\nconst tsSec = Number(tsHeader);\nconst nowSec = Math.floor(Date.now() / 1000);\nif (Math.abs(nowSec - tsSec) > 300) {\n  return [{ json: { authorized: false, reason: 'Timestamp outside replay window' } }];\n}\n\nconst expectedHex = crypto\n  .createHmac('sha256', secret)\n  .update(`${tsSec}.${rawPayload}`)\n  .digest('hex');\n\nconst receivedHex = sigHeader.startsWith('sha256=')\n  ? sigHeader.slice('sha256='.length)\n  : sigHeader;\n\nlet authorized = false;\ntry {\n  const a = Buffer.from(receivedHex, 'hex');\n  const b = Buffer.from(expectedHex, 'hex');\n  authorized = a.length === b.length && crypto.timingSafeEqual(a, b);\n} catch {\n  authorized = false;\n}\n\nconst parsed = typeof body === 'string' ? JSON.parse(body) : body;\nreturn [{ json: { authorized, payload: parsed } }];"
+      },
+      "id": "ll-wf1-verify",
+      "name": "Verify HMAC and Timestamp",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.authorized }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "ll-wf1-if",
+      "name": "If Signature Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $input.first().json.payload || {};\n// Data minimisation: project only fields required for notification copy\nconst message = {\n  recipientName: p.recipientName || 'Neighbor',\n  recipientEmail: p.recipientEmail || null,\n  toolName: p.toolName || 'Tool',\n  status: p.status || 'updated',\n  startDate: p.startDate,\n  endDate: p.endDate,\n  text: `Hi ${p.recipientName || 'Neighbor'}, borrow request for \"${p.toolName}\" (${p.startDate} to ${p.endDate}) is now ${p.status}.`\n};\nconsole.log('[LendLoop Request Notification]', JSON.stringify({\n  loanId: p.loanId,\n  status: message.status,\n  text: message.text\n}));\nreturn [{ json: message }];"
+      },
+      "id": "ll-wf1-deliver",
+      "name": "Format and Log Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "ll-wf1-ok",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1180, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"error\": \"Unauthorized\" } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "ll-wf1-unauth",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 420]
+    }
+  ],
+  "connections": {
+    "Request Event Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC and Timestamp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC and Timestamp": {
+      "main": [
+        [
+          {
+            "node": "If Signature Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Signature Valid": {
+      "main": [
+        [
+          {
+            "node": "Format and Log Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format and Log Notification": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LendLoop - Error Handler"
+  }
+}
