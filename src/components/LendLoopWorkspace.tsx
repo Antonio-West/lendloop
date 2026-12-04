@@ -1,7 +1,7 @@
 "use client";
 
 import { UserButton } from "@clerk/nextjs";
-import { useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import {
   Check,
   Clock,
@@ -112,8 +112,9 @@ function AutomationLogStrip({
 }
 
 export function LendLoopWorkspace() {
+  const { isAuthenticated } = useConvexAuth();
   const syncUser = useMutation(api.users.syncCurrentUser);
-  const me = useQuery(api.users.me);
+  const me = useQuery(api.users.me, isAuthenticated ? {} : "skip");
 
   const [tab, setTab] = useState<ActiveTab>("browse");
   const [categoryFilter, setCategoryFilter] = useState<ToolCategory | "all">(
@@ -145,8 +146,9 @@ export function LendLoopWorkspace() {
   const [borrowFormError, setBorrowFormError] = useState("");
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     void syncUser({});
-  }, [syncUser]);
+  }, [isAuthenticated, syncUser]);
 
   const isSynced = Boolean(me);
   const isAdmin = me?.role === "admin";
