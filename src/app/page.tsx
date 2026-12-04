@@ -1,6 +1,6 @@
 "use client";
 
-import { SignedIn, SignedOut } from "@clerk/nextjs";
+import { Show } from "@clerk/nextjs";
 import { Terminal } from "lucide-react";
 import { LendLoopWorkspace } from "@/components/LendLoopWorkspace";
 import { useEnvReady } from "@/components/Providers";
@@ -54,12 +54,12 @@ export default function HomePage() {
 
   return (
     <>
-      <SignedOut>
+      <Show when="signed-out">
         <PublicBoard />
-      </SignedOut>
-      <SignedIn>
+      </Show>
+      <Show when="signed-in">
         <LendLoopWorkspace />
-      </SignedIn>
+      </Show>
     </>
   );
 }
